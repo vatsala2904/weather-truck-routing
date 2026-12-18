@@ -16,6 +16,27 @@ the exact miles may differ.)
 
 `GET /api/health/providers` checks that the routing and weather services answer from the server.
 
+## Brief checklist
+
+| The brief asks for | Where it happens |
+|---|---|
+| Origin, destination, departure date and time, load weight | Form on the left; place search worldwide, departure in the origin's local time |
+| 3 route options from a routing API | Valhalla truck routing (OSRM for very long trips), `services/routing.py` |
+| Weather every 10 / 25 / 50 miles at the truck's ETA | `services/planner.py` and `services/weather.py`; each checkpoint has its own ETA and local time |
+| Risk from the wind, rain and snow table | `risk.py`, unit-tested at every band edge |
+| Load rules (30,000 / 40,000 lb) | `risk.py`; the checkpoint card says when load raised the level |
+| Recommend by Severe miles, High miles, average risk, time | `recommend.py`, with a plain-English reason |
+| Routes, checkpoints, risk levels, ETAs, summaries on a map | Map: click a route for its summary, a checkpoint for its weather |
+| Weather heatmap along the corridor, 0-48 h slider | Forecast bar under the map: play, scrub, or pick Wind, Rain or Snow |
+
+## Using the map
+
+- The recommended route is drawn in risk colours; the others are dashed. Click or tap a route to
+  select it and see its summary: time, distance, arrival, worst risk and miles at each level.
+- Click or tap a checkpoint for its ETA, wind (with gusts), rain, snow and level.
+- The heatmap shows the whole corridor at the slider's hour. Checkpoints show the weather when the
+  truck gets there.
+
 ## Run it
 
 ```bash
@@ -39,14 +60,16 @@ Production is one container, with Django serving the built React app:
 
 ## How it works
 
-1. **Routes.** Valhalla returns truck routes for the load's gross weight. It often finds only two, so
-   extra routes are requested through a point beside the main one, and near-duplicates are dropped.
+1. **Routes.** Valhalla returns truck routes for the load's gross weight. When it finds fewer than
+   three, extra routes are found through points beside the main route, then by avoiding a small box
+   on the main road. Near-duplicates and out-and-back detours are dropped.
 2. **Checkpoints.** Every 10, 25 or 50 miles, plus the destination. ETAs add up the time of each road
    section, so slow city miles and fast highway miles aren't averaged together.
 3. **Weather.** Open-Meteo's hourly forecast at each checkpoint's ETA. Wind is interpolated between
    hours. Rain and snow are totals for the hour they fell in.
 4. **Risk.** The brief's wind, rain, snow and load rules. A checkpoint takes its worst condition.
-5. **Recommendation.** Fewest Severe miles, then fewest High miles, lowest average risk, shortest time.
+5. **Recommendation.** Fewest No Travel miles, then Severe, then High, then lowest average risk, then
+   shortest time (see "Balancing risk and time" below).
 6. **Heatmap.** One request returns all 49 hours for a grid along the corridor. The browser draws each
    frame on a canvas, so the slider never waits for the network.
 
@@ -55,7 +78,7 @@ Production is one container, with Django serving the built React app:
 | `backend/trips/risk.py` | Risk and load rules (pure functions) |
 | `backend/trips/recommend.py` | Miles per level and route ranking (pure functions) |
 | `backend/trips/services/planner.py` | The pipeline above, end to end |
-| `backend/trips/services/` | Routing, weather, place search and heatmap grid |
+| `backend/trips/services/` | Routing, weather, place search, heatmap grid and the provider check |
 | `frontend/src/map/heatmapRenderer.ts` | Canvas heatmap |
 | `frontend/src/components/` | Form, route cards, map and forecast bar |
 
@@ -89,5 +112,12 @@ Production is one container, with Django serving the built React app:
 - Driving time only: no traffic, fuel stops or hours-of-service breaks. With more time, breaks would come
   first, because they change which weather a driver meets on long trips.
 - Free APIs are rate-limited. Responses are cached, and forecast points per trip are capped.
+
+## Next
+
+- Hours-of-service breaks in the ETAs.
+- "Best time to leave": rerun the plan for departures over the next 12 hours and suggest the safest.
+- A dispatch assistant that answers questions like "what if I leave 3 hours later?" by calling this
+  planner as a tool, so the rules stay exact and the answers stay grounded.
 
 Data: OpenStreetMap contributors, Open-Meteo, OpenFreeMap.

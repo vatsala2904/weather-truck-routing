@@ -13,7 +13,7 @@ import {
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import type { Feature } from "geojson";
 import { useEffect, useRef, useState } from "react";
-import { localClock } from "../format";
+import { duration, localClock, miles } from "../format";
 import { HeatmapRenderer } from "../map/heatmapRenderer";
 import { toLineProgress, truckPosition } from "../map/track";
 import { LEVELS, levelInfo } from "../risk";
@@ -58,7 +58,7 @@ export function MapView({ plan, selectedId, onSelect, heatmap, hour, layer }: Pr
   // Routes: draw them all, then fit the map to them.
   useEffect(() => {
     if (!map) return;
-    setData(map, "routes", plan ? plan.routes.map(routeFeature) : []);
+    setData(map, "routes", plan ? plan.routes.map((r) => routeFeature(r, plan.recommended_id)) : []);
     if (!plan) return;
     const bounds = new LngLatBounds();
     plan.routes.forEach((r) => r.geometry.forEach((p) => bounds.extend(p)));
@@ -76,8 +76,9 @@ export function MapView({ plan, selectedId, onSelect, heatmap, hour, layer }: Pr
   useEffect(() => {
     if (!map) return;
     const route = plan?.routes.find((r) => r.id === selectedId);
-    setData(map, "routes", plan ? plan.routes.filter((candidate) => candidate.id !== selectedId).map(routeFeature) : []);
-    setData(map, "selected", route ? [routeFeature(route)] : []);
+    const others = plan ? plan.routes.filter((candidate) => candidate.id !== selectedId) : [];
+    setData(map, "routes", others.map((r) => routeFeature(r, plan!.recommended_id)));
+    setData(map, "selected", route ? [routeFeature(route, plan!.recommended_id)] : []);
     // Checkpoints are evidence for the route being inspected. Showing all three sets at once
     // obscures both the roads and the heatmap.
     setData(map, "checkpoints", route ? route.checkpoints.map((point) => checkpointFeature(route, point)) : []);
@@ -230,23 +231,43 @@ function addRouteLayers(map: MapLibreMap, onSelect: (id: number) => void) {
     map.getCanvas().style.cursor = "";
     popup.remove();
   });
-  for (const id of ["routes-casing"]) {
+  // Click or tap a route: select it and show its summary on the map. A checkpoint under the
+  // pointer wins, since its own card is more specific.
+  const summary = new Popup({ closeButton: true, offset: 6, maxWidth: "280px" });
+  for (const id of ["routes-casing", "selected-casing"]) {
     map.on("click", id, (event) => {
-      const route = event.features?.[0]?.properties.route as number | undefined;
-      if (route !== undefined) onSelect(route);
+      const feature = event.features?.[0];
+      if (!feature || map.queryRenderedFeatures(event.point, { layers: ["checkpoints"] }).length) return;
+      onSelect(feature.properties.route as number);
+      summary.setLngLat(event.lngLat).setDOMContent(routeCard(JSON.parse(feature.properties.data as string))).addTo(map);
     });
+    map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
+    map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
   }
-  map.on("mouseenter", "routes-casing", () => (map.getCanvas().style.cursor = "pointer"));
-  map.on("mouseleave", "routes-casing", () => (map.getCanvas().style.cursor = ""));
 }
 
 function setData(map: MapLibreMap, source: string, features: Feature[]) {
   map.getSource<GeoJSONSource>(source)?.setData({ type: "FeatureCollection", features });
 }
 
-const routeFeature = (route: Route): Feature => ({
+interface RouteSummaryCard {
+  id: number;
+  recommended: boolean;
+  zone: string;
+  summary: Route["summary"];
+}
+
+const routeFeature = (route: Route, recommendedId: number | null): Feature => ({
   type: "Feature",
-  properties: { route: route.id },
+  properties: {
+    route: route.id,
+    data: JSON.stringify({
+      id: route.id,
+      recommended: route.id === recommendedId,
+      zone: route.checkpoints[route.checkpoints.length - 1]!.eta_zone,
+      summary: route.summary,
+    } satisfies RouteSummaryCard),
+  },
   geometry: { type: "LineString", coordinates: route.geometry },
 });
 
@@ -278,6 +299,26 @@ function riskGradient(route: Route): ExpressionSpecification {
     first,
     ...changes.flatMap((c, i) => [progress[i]!, c.color]),
   ] as unknown as ExpressionSpecification;
+}
+
+function routeCard({ id, recommended, zone, summary }: RouteSummaryCard): HTMLElement {
+  const card = document.createElement("div");
+  const line = (content: string, style = "") => {
+    const row = document.createElement("div");
+    row.textContent = content;
+    row.style.cssText = style;
+    card.append(row);
+  };
+  line(`Route ${id}${recommended ? " · Recommended" : ""}`, "font-weight:700");
+  line(`${duration(summary.duration_s)} · ${miles(summary.miles)}`, "margin-top:2px");
+  line(`Arrives ${localClock(summary.arrival)} ${zone}`);
+  const worst = levelInfo(summary.worst_level);
+  line(`Worst risk: ${worst.label}`, `display:inline-block;margin:4px 0;background:${worst.color};color:${worst.text};border-radius:4px;padding:1px 6px;font-weight:600`);
+  const byLevel = LEVELS.filter(({ name }) => summary.miles_by_level[name] >= 0.5)
+    .map(({ name, label }) => `${label} ${Math.round(summary.miles_by_level[name])}`)
+    .join(" · ");
+  line(`Miles by risk: ${byLevel}`, "font-size:12px");
+  return card;
 }
 
 function checkpointCard(point: Checkpoint): HTMLElement {

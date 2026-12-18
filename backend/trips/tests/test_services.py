@@ -201,3 +201,44 @@ class ProviderCheckTests(SimpleTestCase):
             report = providers.check()
         self.assertEqual(report["valhalla"], {"ok": True, "status": 200, "seconds": 0.25})
         self.assertEqual(report["osrm"], {"ok": False, "error": "ConnectionError"})
+
+
+class RouterFallbackTests(SimpleTestCase):
+    """get_routes prefers Valhalla's truck routes and only falls back to OSRM to reach three."""
+
+    CHICAGO, DETROIT = (41.88, -87.63), (42.33, -83.05)
+
+    def run_with(self, valhalla_result, osrm_result):
+        from trips.services import routing
+
+        def fake(fetch, *_):
+            result = valhalla_result if fetch is valhalla.fetch else osrm_result
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        with patch.object(routing, "_three_routes", side_effect=fake):
+            return routing.get_routes(self.CHICAGO, self.DETROIT, 20_000)
+
+    def test_three_truck_routes_are_used_as_they_are(self):
+        routes, note = self.run_with(["a", "b", "c"], ProviderError("unused"))
+        self.assertEqual(routes, ["a", "b", "c"])
+        self.assertNotIn("don't check truck", note)
+
+    def test_osrm_fills_in_when_valhalla_finds_too_few(self):
+        routes, note = self.run_with(["a"], ["x", "y", "z"])
+        self.assertEqual(routes, ["x", "y", "z"])
+        self.assertIn("don't check truck", note)
+
+    def test_fewer_truck_routes_beat_fewer_car_routes(self):
+        routes, note = self.run_with(["a", "b"], ["x"])
+        self.assertEqual(routes, ["a", "b"])
+        self.assertIn("Only two practical roads", note)
+
+    def test_valhalla_down_uses_osrm(self):
+        routes, _ = self.run_with(valhalla.Unavailable("down"), ["x", "y", "z"])
+        self.assertEqual(routes, ["x", "y", "z"])
+
+    def test_both_down_reports_the_error(self):
+        with self.assertRaises(ProviderError):
+            self.run_with(valhalla.Unavailable("down"), ProviderError("down too"))

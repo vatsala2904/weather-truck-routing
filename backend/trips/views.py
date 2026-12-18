@@ -19,6 +19,9 @@ def exception_handler(error, context):
     return response
 
 
+FIELD_LABELS = {"load_lb": "Load weight", "interval": "Checkpoint spacing"}
+
+
 def _first_message(errors, field=""):
     while isinstance(errors, (dict, list)) and errors:
         if isinstance(errors, dict):
@@ -26,7 +29,8 @@ def _first_message(errors, field=""):
             field, errors = ("" if key == "non_field_errors" else str(key)), errors[key]
         else:
             errors = errors[0]
-    return f"{field.replace('_', ' ').capitalize()}: {errors}" if field else str(errors)
+    label = FIELD_LABELS.get(field, field.replace("_", " ").capitalize())
+    return f"{label}: {errors}" if field and not str(errors).startswith(label) else str(errors)
 
 
 @api_view(["GET"])

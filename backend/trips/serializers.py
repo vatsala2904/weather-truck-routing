@@ -8,6 +8,13 @@ MAX_DEPARTURE_DAYS = 10  # forecasts run 16 days; this leaves room for the trip 
 MAX_LOAD_LB = 48_000  # close to the most a standard tractor-trailer can carry under 80,000 lb gross
 
 
+LOAD_ERRORS = {
+    "min_value": "Load weight can't be negative.",
+    "max_value": f"Load weight can be at most {MAX_LOAD_LB:,} lb.",
+    "invalid": "Load weight must be a whole number of pounds.",
+}
+
+
 class PlaceSerializer(serializers.Serializer):
     label = serializers.CharField(max_length=200)
     lat = serializers.FloatField(min_value=-85, max_value=85)
@@ -36,8 +43,10 @@ class PlanSerializer(serializers.Serializer):
     origin = PlaceSerializer()
     destination = PlaceSerializer()
     departure = LocalDateTimeField()
-    load_lb = serializers.IntegerField(min_value=0, max_value=MAX_LOAD_LB)
-    interval = serializers.ChoiceField(choices=[10, 25, 50])
+    load_lb = serializers.IntegerField(min_value=0, max_value=MAX_LOAD_LB, error_messages=LOAD_ERRORS)
+    interval = serializers.ChoiceField(
+        choices=[10, 25, 50], error_messages={"invalid_choice": "Checkpoint spacing must be 10, 25 or 50 miles."}
+    )
 
     def validate(self, data):
         origin, destination = data["origin"], data["destination"]
@@ -59,4 +68,4 @@ class HeatmapSerializer(serializers.Serializer):
         max_length=1500,
     )
     departure_utc = serializers.DateTimeField(default_timezone=UTC)
-    load_lb = serializers.IntegerField(min_value=0, max_value=MAX_LOAD_LB)
+    load_lb = serializers.IntegerField(min_value=0, max_value=MAX_LOAD_LB, error_messages=LOAD_ERRORS)
