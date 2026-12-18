@@ -1,6 +1,7 @@
 """Settings. The app is stateless: no database, only a file cache for provider responses."""
 
 import os
+import sys
 import tempfile
 from pathlib import Path
 
@@ -32,6 +33,9 @@ CACHES = {
     }
 }
 
+if "test" in sys.argv[1:2]:  # tests never share the file cache, or the network, with a running server
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
@@ -50,5 +54,8 @@ WHITENOISE_INDEX_FILE = True
 VALHALLA_URL = os.environ.get("VALHALLA_URL", "https://valhalla1.openstreetmap.de")
 OSRM_URL = os.environ.get("OSRM_URL", "https://router.project-osrm.org")
 OPEN_METEO_URL = os.environ.get("OPEN_METEO_URL", "https://api.open-meteo.com/v1/forecast")
+MET_NORWAY_URL = os.environ.get("MET_NORWAY_URL", "https://api.met.no/weatherapi/locationforecast/2.0/complete")
+# MET Norway's terms ask each app to identify itself with a way to reach it.
+MET_NORWAY_USER_AGENT = "weather-truck-routing/1.0 (+https://github.com/vatsala2904/weather-truck-routing)"
 PHOTON_URL = os.environ.get("PHOTON_URL", "https://photon.komoot.io/api/")
 OPEN_METEO_GEOCODING_URL = os.environ.get("OPEN_METEO_GEOCODING_URL", "https://geocoding-api.open-meteo.com/v1/search")

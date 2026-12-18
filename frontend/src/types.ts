@@ -61,6 +61,7 @@ export interface Plan {
   recommended_id: number | null;
   reason: string;
   routing_note: string;
+  weather_source: string;
   routes: Route[]; // best first
   corridor: [number, number][];
 }

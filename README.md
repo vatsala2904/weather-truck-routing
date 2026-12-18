@@ -66,7 +66,8 @@ Production is one container, with Django serving the built React app:
 2. **Checkpoints.** Every 10, 25 or 50 miles, plus the destination. ETAs add up the time of each road
    section, so slow city miles and fast highway miles aren't averaged together.
 3. **Weather.** Open-Meteo's hourly forecast at each checkpoint's ETA. Wind is interpolated between
-   hours. Rain and snow are totals for the hour they fell in.
+   hours. Rain and snow are totals for the hour they fell in. If Open-Meteo refuses with a rate
+   limit, MET Norway answers for the next ten minutes, and the page credits whichever was used.
 4. **Risk.** The brief's wind, rain, snow and load rules. A checkpoint takes its worst condition.
 5. **Recommendation.** Fewest No Travel miles, then Severe, then High, then lowest average risk, then
    shortest time (see "Balancing risk and time" below).
@@ -98,7 +99,8 @@ Production is one container, with Django serving the built React app:
   choose the next real corridor. Routes that drive out and back down a dead end are rejected.
   If only one or two real roads exist (mountain towns, islands), the app shows those and says so.
 - **Free public APIs.** Valhalla, OSRM and Open-Meteo are free and rate-limited per caller, and a
-  hosted app shares its IP. Requests are spaced (about 1 per second for the routers) and retried
+  hosted app shares its IP. MET Norway is the weather backup: it has one precipitation amount, so
+  it counts as snow at or below 0.5 °C (10:1), and gusts only around the Nordics. Requests are spaced (about 1 per second for the routers) and retried
   once on 429 or 5xx; results are cached, so repeat trips answer in about a second.
 - **Miles per level.** Each checkpoint stands for the road nearest to it, halfway to its neighbours.
 - **Wind** means sustained wind. Gusts are shown on the map but don't change the level.
@@ -123,4 +125,4 @@ Production is one container, with Django serving the built React app:
 - A dispatch assistant that answers questions like "what if I leave 3 hours later?" by calling this
   planner as a tool, so the rules stay exact and the answers stay grounded.
 
-Data: OpenStreetMap contributors, Open-Meteo, OpenFreeMap.
+Data: OpenStreetMap contributors, Open-Meteo, MET Norway, OpenFreeMap.

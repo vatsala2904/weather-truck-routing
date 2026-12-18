@@ -242,3 +242,60 @@ class RouterFallbackTests(SimpleTestCase):
     def test_both_down_reports_the_error(self):
         with self.assertRaises(ProviderError):
             self.run_with(valhalla.Unavailable("down"), ProviderError("down too"))
+
+
+class MetNorwayTests(SimpleTestCase):
+    @staticmethod
+    def entry(hour, wind_ms, temp_c, next_1=None, next_6=None):
+        data = {"instant": {"details": {"wind_speed": wind_ms, "air_temperature": temp_c}}}
+        if next_1 is not None:
+            data["next_1_hours"] = {"details": {"precipitation_amount": next_1}}
+        if next_6 is not None:
+            data["next_6_hours"] = {"details": {"precipitation_amount": next_6}}
+        stamp = datetime.fromtimestamp(hour * 3600, tz=UTC).isoformat()
+        return {"time": stamp, "data": data}
+
+    def test_converts_units_and_splits_rain_from_snow(self):
+        from trips.services.met_norway import to_hourly
+
+        series = [
+            self.entry(100, 10.0, 5.0, next_1=2.54),
+            self.entry(101, 20.0, -2.0, next_1=2.54),
+            self.entry(102, 0, -2.0),
+        ]
+        hourly = to_hourly(series, 100, 102)
+        self.assertAlmostEqual(hourly["wind"][0], 22.3694, places=3)  # 10 m/s in mph
+        self.assertEqual(hourly["gust"], hourly["wind"])  # no gust value: sustained wind stands in
+        self.assertAlmostEqual(hourly["rain"][1], 0.1)  # 2.54 mm warm, in the hour ending at 101
+        self.assertAlmostEqual(hourly["snow"][2], 1.0)  # 2.54 mm cold, 10:1 as snow
+        self.assertIsNone(hourly["rain"][0])  # nothing reported for the hour ending at 100
+
+    def test_spreads_six_hour_totals_and_interpolates_wind(self):
+        from trips.services.met_norway import to_hourly
+
+        hourly = to_hourly([self.entry(200, 10.0, 5.0, next_6=6 * 2.54), self.entry(206, 16.0, 5.0)], 200, 206)
+        self.assertAlmostEqual(hourly["rain"][3], 0.1)
+        self.assertAlmostEqual(hourly["wind"][3], 13.0 * 2.23694, places=3)
+
+
+class WeatherFallbackTests(SimpleTestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.delete("wx:open-meteo-limited")
+
+    tearDown = setUp
+
+    def test_rate_limit_switches_to_met_norway(self):
+        from trips.services import weather
+
+        backup = [{"wind": [5.0] * 4, "gust": [6.0] * 4, "rain": [0.0] * 4, "snow": [0.0] * 4}]
+        with (
+            patch("trips.services.weather._fetch", side_effect=weather.RateLimited("busy")) as primary,
+            patch("trips.services.met_norway.fetch", return_value=backup) as fallback,
+        ):
+            first = weather._fetch_any([(41.0, -87.0)], 10, 13)
+            weather._fetch_any([(41.0, -87.0)], 10, 13)
+        self.assertEqual(first[0].wind, [5.0] * 4)
+        self.assertEqual(primary.call_count, 1)  # remembered: the second call skips Open-Meteo
+        self.assertEqual(fallback.call_count, 2)

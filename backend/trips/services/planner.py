@@ -9,7 +9,7 @@ from ..recommend import recommend, summarise
 from ..risk import assess, round_reading
 from .geometry import simplify
 from .routing import get_routes
-from .weather import get_forecasts
+from .weather import get_forecasts, sources
 
 HEATMAP_HOURS = 48
 CORRIDOR_STEP_MILES = 10
@@ -27,7 +27,8 @@ def plan_trip(origin, destination, departure_local, load_lb, interval):
 
     marks = [[(mile, *route.path.at_mile(mile)) for mile in route.path.checkpoint_miles(interval)] for route in routes]
     latest = departure + timedelta(seconds=max(r.path.total_seconds for r in routes))
-    forecasts = iter(get_forecasts([point for route in marks for _, point, _ in route], departure, latest))
+    all_forecasts = get_forecasts([point for route in marks for _, point, _ in route], departure, latest)
+    forecasts = iter(all_forecasts)
 
     results = []
     for number, (route, route_marks) in enumerate(zip(routes, marks, strict=True), start=1):
@@ -67,6 +68,7 @@ def plan_trip(origin, destination, departure_local, load_lb, interval):
         "recommended_id": best["id"] if best else None,
         "reason": reason,
         "routing_note": routing_note,
+        "weather_source": sources(all_forecasts),
         "routes": ordered,
         "corridor": _corridor(routes),
     }

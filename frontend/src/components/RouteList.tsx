@@ -8,6 +8,11 @@ interface Props {
   onSelect: (id: number) => void;
 }
 
+const WEATHER_LINKS: Record<string, string> = {
+  "Open-Meteo": "https://open-meteo.com/",
+  "MET Norway": "https://api.met.no/",
+};
+
 export function RouteList({ plan, selectedId, onSelect }: Props) {
   const recommended = plan.routes.find((route) => route.id === plan.recommended_id);
   return (
@@ -28,9 +33,14 @@ export function RouteList({ plan, selectedId, onSelect }: Props) {
       <Typography variant="caption" color="text.secondary">
         {plan.routing_note} Driving time only: breaks and traffic aren't included. Wind in mph, rain and snow in inches per hour.
         Weather data by{" "}
-        <Link href="https://open-meteo.com/" target="_blank" rel="noreferrer">
-          Open-Meteo
-        </Link>
+        {plan.weather_source.split(" and ").map((name, i) => (
+          <span key={name}>
+            {i > 0 && " and "}
+            <Link href={WEATHER_LINKS[name]} target="_blank" rel="noreferrer">
+              {name}
+            </Link>
+          </span>
+        ))}
         .
       </Typography>
     </Stack>

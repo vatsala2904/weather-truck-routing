@@ -1,7 +1,7 @@
-"""Hourly forecasts from Open-Meteo, fetched in batches and cached per grid cell.
+"""Hourly forecasts, fetched in batches and cached per grid cell.
 
-The free API allows 600 locations a minute. Nearby points share a cell, and cells grow on very
-long trips, so one trip plus its heatmap stays inside that limit.
+Open-Meteo comes first. If it refuses with a rate limit, MET Norway answers instead for the next
+ten minutes (see met_norway.py), so a busy shared IP doesn't break the app.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +13,7 @@ import requests
 from django.conf import settings
 from django.core.cache import cache
 
-from . import ProviderError
+from . import ProviderError, met_norway
 from .http import Throttle, send, session
 
 # Open-Meteo's free tier counts every location as one call (600 a minute, 5,000 an hour,
@@ -26,6 +26,11 @@ BATCH_SIZE = 100
 THROTTLE = Throttle(0.5)  # Open-Meteo counts each location; space big batches out
 CACHE_SECONDS = 30 * 60
 FIELDS = ("wind_speed_10m", "wind_gusts_10m", "rain", "showers", "snowfall")
+LIMITED_KEY, LIMITED_SECONDS = "wx:open-meteo-limited", 10 * 60
+
+
+class RateLimited(ProviderError):
+    """Open-Meteo refused because this IP used up its free quota."""
 
 
 @dataclass
@@ -35,6 +40,7 @@ class Forecast:
     gust: list
     rain: list
     snow: list
+    source: str = "Open-Meteo"
 
     def at(self, epoch_seconds):
         """Conditions at a moment. Wind is an instant value, so interpolate between hours.
@@ -72,11 +78,28 @@ def get_forecasts(points, start, end):
     missing = sorted(c for c in keys if c not in found)
     batches = [missing[i : i + BATCH_SIZE] for i in range(0, len(missing), BATCH_SIZE)]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        for batch, forecasts in zip(batches, pool.map(lambda b: _fetch(b, first, last), batches), strict=True):
+        for batch, forecasts in zip(batches, pool.map(lambda b: _fetch_any(b, first, last), batches), strict=True):
             fresh = dict(zip(batch, forecasts, strict=True))
             found.update(fresh)
             cache.set_many({keys[c]: f for c, f in fresh.items()}, CACHE_SECONDS)
     return [found[c] for c in cells]
+
+
+def _fetch_any(cells, first, last):
+    if not cache.get(LIMITED_KEY):
+        try:
+            return _fetch(cells, first, last)
+        except RateLimited:
+            cache.set(LIMITED_KEY, True, LIMITED_SECONDS)
+    return [
+        Forecast(first, s["wind"], s["gust"], s["rain"], s["snow"], source="MET Norway")
+        for s in met_norway.fetch(cells, first, last)
+    ]
+
+
+def sources(forecasts):
+    """Which providers these forecasts came from, for the credit line: "Open-Meteo", or both."""
+    return " and ".join(sorted({forecast.source for forecast in forecasts}))
 
 
 def _fetch(cells, first, last):
@@ -96,9 +119,7 @@ def _fetch(cells, first, last):
     except requests.RequestException as error:
         raise ProviderError("The weather service didn't respond. Please try again in a minute.") from error
     if response.status_code == 429:
-        raise ProviderError(
-            "The free weather service's limit was reached. Wait a minute, or use a wider checkpoint interval."
-        )
+        raise RateLimited("The free weather service's limit was reached. Please try again in a few minutes.")
     if not response.ok:
         raise ProviderError("The weather service couldn't forecast this trip. Please try again.")
     data = response.json()
