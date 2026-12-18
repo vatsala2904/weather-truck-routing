@@ -111,7 +111,10 @@ Production is one container, with Django serving the built React app:
   truck profile, and the app says so.
 - Driving time only: no traffic, fuel stops or hours-of-service breaks. With more time, breaks would come
   first, because they change which weather a driver meets on long trips.
-- Free APIs are rate-limited. Responses are cached, and forecast points per trip are capped.
+- Free APIs are rate-limited per IP, and a hosted app shares its IP. Open-Meteo counts every location,
+  so a trip asks for at most 150 checkpoint places and 100 heatmap places (about 140-230 in all),
+  responses are cached, and a 429 gets one polite retry. Heavy use can still hit the daily limit.
+- The server runs one gunicorn worker to fit the free 512 MB plan (two workers ran out of memory).
 
 ## Next
 

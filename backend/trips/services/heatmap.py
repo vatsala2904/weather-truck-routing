@@ -14,7 +14,7 @@ from ..risk import RAIN_BANDS, SNOW_BANDS, WIND_BANDS, rain_risk, round_reading,
 from .weather import get_forecasts
 
 CORRIDOR_MILES = 40
-MAX_CELLS = 200
+MAX_CELLS = 100  # forecast points; the browser smooths between them (see weather.py on limits)
 MIN_STEP, STEP_GROWTH = 0.12, 1.15  # degrees
 
 

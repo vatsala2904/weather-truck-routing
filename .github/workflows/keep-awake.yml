@@ -1,0 +1,14 @@
+name: Keep the demo awake
+
+# Render's free plan sleeps after 15 idle minutes, and the next visitor waits about 50 seconds.
+# A light health check every 10 minutes keeps the hosted demo instant.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl --fail --silent --show-error --max-time 90 --retry 2 https://weather-truck-routing-xyd6.onrender.com/api/health

@@ -16,8 +16,12 @@ from django.core.cache import cache
 from . import ProviderError
 from .http import Throttle, send, session
 
-CELL_SIZES = (0.1, 0.15, 0.2, 0.3)  # degrees; 0.1 is about 7 miles
-MAX_LOCATIONS = 300
+# Open-Meteo's free tier counts every location as one call (600 a minute, 5,000 an hour,
+# 10,000 a day per IP, and a hosted app shares its IP). Checkpoints share a weather cell when
+# they are close, and cells grow on long trips, so a trip asks for at most 150 places. Only
+# cross-country trips need cells near the largest size.
+CELL_SIZES = (0.1, 0.15, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0)  # degrees; 0.1 is about 7 miles
+MAX_LOCATIONS = 150
 BATCH_SIZE = 100
 THROTTLE = Throttle(0.5)  # Open-Meteo counts each location; space big batches out
 CACHE_SECONDS = 30 * 60
