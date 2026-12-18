@@ -20,8 +20,9 @@ class Unavailable(ProviderError):
     """Valhalla can't serve this trip, but another router might."""
 
 
-def fetch(points, load_lb, count):
-    """Return [(RoutePath, {road name: miles})], fastest first."""
+def fetch(points, load_lb, count, avoid=()):
+    """Return [(RoutePath, {road name: miles})], fastest first. `avoid` is a list of polygons,
+    each a closed ring of (lat, lon), that the route must not enter."""
     locations = [{"lat": round(lat, 5), "lon": round(lon, 5)} for lat, lon in points]
     for via in locations[1:-1]:
         via.update(type="through", search_filter={"min_road_class": "primary"})
@@ -32,6 +33,8 @@ def fetch(points, load_lb, count):
         "units": "miles",
         "alternates": count - 1,
     }
+    if avoid:
+        body["exclude_polygons"] = [[[round(lon, 5), round(lat, 5)] for lat, lon in ring] for ring in avoid]
     data = cached_json("valhalla", body, lambda: _post(body))
     return [_parse(trip) for trip in [data["trip"], *(a["trip"] for a in data.get("alternates", []))]]
 

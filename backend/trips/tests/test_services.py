@@ -160,3 +160,19 @@ class BacktrackTests(SimpleTestCase):
         from trips.services.routing import MAX_BACKTRACK, _backtrack_share
         spur = self.path([(32.0, 76.5), (31.8, 76.5), (31.8, 76.6), (31.8, 76.5), (31.6, 76.5)])
         self.assertGreater(_backtrack_share(spur), MAX_BACKTRACK)
+
+
+class AvoidBoxTests(SimpleTestCase):
+    def test_box_is_closed_and_under_valhalla_size_limit(self):
+        from trips.services.routing import AVOID_HALF_MILES, _box
+        ring = _box(43.0, -117.0, AVOID_HALF_MILES)
+        self.assertEqual(ring[0], ring[-1])
+        perimeter_km = sum(haversine(a, b) for a, b in zip(ring, ring[1:])) * 1.609344
+        self.assertLess(perimeter_km, 10)
+
+    @patch("trips.services.valhalla._post")
+    def test_avoid_polygon_is_sent_as_lon_lat(self, post):
+        post.side_effect = ProviderError("stop")
+        with self.assertRaises(ProviderError):
+            valhalla.fetch([(43.0, -117.0), (41.0, -118.0)], 0, 1, avoid=[[(43.0, -117.1), (43.1, -117.1), (43.0, -117.1)]])
+        self.assertEqual(post.call_args[0][0]["exclude_polygons"][0][0], [-117.1, 43.0])

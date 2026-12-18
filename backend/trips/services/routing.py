@@ -25,6 +25,13 @@ MAX_BACKTRACK = 0.06  # a via point down a dead end makes the route drive out an
 # (position along the route, sideways offset as a share of trip length)
 SIDE_POINTS = ((0.5, 0.12), (0.5, -0.12), (0.4, 0.2), (0.6, -0.2), (0.5, 0.06), (0.5, -0.06), (0.5, 0.3), (0.5, -0.3))
 
+# Some trips have one obvious road and no side road for a via point to land on (Boise to
+# Winnemucca is US-95 for 250 miles). Then we ask Valhalla to avoid a small box on the main road,
+# which makes it choose the next real corridor. Its public server caps a box at 10 km around.
+AVOID_POSITIONS = (0.5, 0.7, 0.3)
+AVOID_HALF_MILES = 0.3
+AVOID_MAX_DETOUR = 2.0
+
 TRUCK_NOTE = "Routes use a truck profile and your load weight."
 CAR_NOTE = "Long trip or backup routing: these routes don't check truck height or weight limits."
 
@@ -117,6 +124,22 @@ def _add_side_routes(fetch, routes, origin, destination, load_lb):
                 for future in futures:
                     future.cancel()
                 break
+    if len(routes) < ROUTE_COUNT and fetch is valhalla.fetch:
+        for position in AVOID_POSITIONS:
+            (lat, lon), _ = main.at_mile(main.total_miles * position)
+            try:
+                candidate = Route(*fetch([origin, destination], load_lb, 1, avoid=[_box(lat, lon, AVOID_HALF_MILES)])[0])
+            except ProviderError:
+                continue
+            if candidate.path.total_seconds > fastest * AVOID_MAX_DETOUR or _backtrack_share(candidate.path) > MAX_BACKTRACK:
+                continue
+            overlap = max(_overlap(candidate.path, route.path) for route in routes)
+            if overlap <= MAX_OVERLAP:
+                routes.append(candidate)
+            else:
+                spare.append((overlap, candidate))
+            if len(routes) == ROUTE_COUNT:
+                break
     # Short trips can have little real choice: fall back to the least similar ones we saw.
     spare.sort(key=lambda item: item[0])
     for _, candidate in spare:
@@ -132,6 +155,14 @@ def _side_point(path, origin, destination, position, offset):
     squeeze = cos(radians(lat))
     d_lat, d_lon = destination[0] - origin[0], (destination[1] - origin[1]) * squeeze
     return lat + d_lon * offset, lon - d_lat * offset / squeeze
+
+
+def _box(lat, lon, half_miles):
+    """A closed square ring of (lat, lon) around a point."""
+    d_lat = half_miles / 69.0
+    d_lon = half_miles / (69.0 * cos(radians(lat)))
+    return [(lat - d_lat, lon - d_lon), (lat - d_lat, lon + d_lon), (lat + d_lat, lon + d_lon),
+            (lat + d_lat, lon - d_lon), (lat - d_lat, lon - d_lon)]
 
 
 def _overlap(a, b):

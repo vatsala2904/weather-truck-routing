@@ -57,7 +57,10 @@ Production is one container, with Django serving the built React app:
   distance-weighted average risk to one decimal (0-5 scale), then travel time. Without that
   rounding, a 0.002 difference from one checkpoint sent Los Angeles to New York on a route
   10 hours slower.
-- **Fewer than three roads.** Side routes that drive out and back down a dead end are rejected.
+- **Always three real routes where roads allow.** Valhalla's alternatives come first, then routes
+  through via points beside the main route. If those miss (Boise to Winnemucca is one highway with
+  empty desert either side), Valhalla is asked to avoid a small box on the main road, which makes it
+  choose the next real corridor. Routes that drive out and back down a dead end are rejected.
   If only one or two real roads exist (mountain towns, islands), the app shows those and says so.
 - **Free public APIs.** Valhalla, OSRM and Open-Meteo are free and rate-limited per caller, and a
   hosted app shares its IP. Requests are spaced (about 1 per second for the routers) and retried
