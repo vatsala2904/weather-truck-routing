@@ -73,6 +73,9 @@ Production is one container, with Django serving the built React app:
    shortest time (see "Balancing risk and time" below).
 6. **Heatmap.** One request returns all 49 hours for a grid along the corridor. The browser draws each
    frame on a canvas, so the slider never waits for the network.
+7. **When something fails.** Every error carries a code (`input`, `no_route`, `forecast_range`,
+   `busy`), and the page shows a card that says what happened and what to do, with Try again or Try a
+   sample trip. While the free server is waking up, the page retries for about a minute on its own.
 
 | Where | What |
 |---|---|
@@ -81,7 +84,7 @@ Production is one container, with Django serving the built React app:
 | `backend/trips/services/planner.py` | The pipeline above, end to end |
 | `backend/trips/services/` | Routing, weather, place search, heatmap grid and the provider check |
 | `frontend/src/map/heatmapRenderer.ts` | Canvas heatmap |
-| `frontend/src/components/` | Form, route cards, map and forecast bar |
+| `frontend/src/components/` | Form, route cards, error card, map and forecast bar |
 
 ## Decisions where the brief was open
 

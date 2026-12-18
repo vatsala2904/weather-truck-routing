@@ -7,17 +7,27 @@ import { PlaceField } from "./PlaceField";
 const MAX_LOAD_LB = 48_000;
 const INTERVALS = [10, 25, 50];
 
+/** A trip that is known to work, used to start the form and by "Try a sample trip". */
+export const SAMPLE_TRIP = (): TripRequest => ({
+  origin: { label: "Chicago, Illinois, US", lat: 41.8756, lon: -87.6244 },
+  destination: { label: "Detroit, Michigan, US", lat: 42.3314, lon: -83.0458 },
+  departure: tomorrowMorning(),
+  load_lb: 42_000,
+  interval: 10,
+});
+
 interface Props {
   planning: boolean;
+  initial: TripRequest;
   onSubmit: (trip: TripRequest) => void;
 }
 
-export function TripForm({ planning, onSubmit }: Props) {
-  const [origin, setOrigin] = useState<Place | null>({ label: "Chicago, Illinois, US", lat: 41.8756, lon: -87.6244 });
-  const [destination, setDestination] = useState<Place | null>({ label: "Detroit, Michigan, US", lat: 42.3314, lon: -83.0458 });
-  const [departure, setDeparture] = useState(tomorrowMorning);
-  const [load, setLoad] = useState("42000");
-  const [interval, setInterval] = useState(10);
+export function TripForm({ planning, initial, onSubmit }: Props) {
+  const [origin, setOrigin] = useState<Place | null>(initial.origin);
+  const [destination, setDestination] = useState<Place | null>(initial.destination);
+  const [departure, setDeparture] = useState(initial.departure);
+  const [load, setLoad] = useState(String(initial.load_lb));
+  const [interval, setInterval] = useState(initial.interval);
 
   const loadLb = Number(load);
   const loadValid = load !== "" && Number.isInteger(loadLb) && loadLb >= 0 && loadLb <= MAX_LOAD_LB;

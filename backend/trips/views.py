@@ -12,10 +12,10 @@ from .services.planner import HEATMAP_HOURS, plan_trip
 def exception_handler(error, context):
     """Every failure reaches the client as {"detail": "a sentence to show the user"}."""
     if isinstance(error, ProviderError):
-        return Response({"detail": str(error)}, status=502)
+        return Response({"detail": str(error), "code": error.code}, status=502)
     response = drf_exception_handler(error, context)
     if response is not None and not (isinstance(response.data, dict) and "detail" in response.data):
-        response.data = {"detail": _first_message(response.data), "fields": response.data}
+        response.data = {"detail": _first_message(response.data), "code": "input", "fields": response.data}
     return response
 
 

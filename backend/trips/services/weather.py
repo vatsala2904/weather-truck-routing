@@ -55,7 +55,9 @@ class Forecast:
     @staticmethod
     def _get(values, index):
         if not 0 <= index < len(values) or values[index] is None:
-            raise ProviderError("The weather forecast doesn't cover the whole trip. Choose an earlier departure.")
+            raise ProviderError(
+                "The weather forecast doesn't cover the whole trip. Choose an earlier departure.", code="forecast_range"
+            )
         return values[index]
 
 

@@ -43,7 +43,7 @@ def _get(path, params):
     except requests.RequestException as error:
         raise ProviderError("The routing service didn't respond. Please try again in a minute.") from error
     if response.status_code == 400:
-        raise ProviderError("No route was found between these places.")
+        raise ProviderError("No route was found between these places.", code="no_route")
     if not response.ok:
         raise ProviderError("The routing service is busy. Please try again in a minute.")
     data = response.json()

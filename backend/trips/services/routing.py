@@ -86,7 +86,7 @@ def _three_routes(fetch, origin, destination, load_lb):
         if len(routes) == ROUTE_COUNT:
             break
     if not routes:
-        raise ProviderError("No route was found between these places.")
+        raise ProviderError("No route was found between these places.", code="no_route")
     if len(routes) < ROUTE_COUNT:
         _add_side_routes(fetch, routes, origin, destination, load_lb)
     name_routes(routes)
