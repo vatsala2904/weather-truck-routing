@@ -13,4 +13,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./
 COPY --from=frontend /app/dist /app/frontend/dist
 # Requests mostly wait on other APIs, so threads suit this better than more processes.
-CMD ["sh", "-c", "gunicorn config.wsgi --bind 0.0.0.0:${PORT:-8000} --workers 2 --threads 8 --timeout 120"]
+# One process by default: the free 512 MB plan can't hold two copies of Django and NumPy.
+# Hosts can raise WEB_CONCURRENCY on bigger machines.
+CMD ["sh", "-c", "gunicorn config.wsgi --bind 0.0.0.0:${PORT:-8000} --workers ${WEB_CONCURRENCY:-1} --threads 8 --timeout 120"]
