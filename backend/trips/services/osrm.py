@@ -11,9 +11,11 @@ from django.conf import settings
 from . import ProviderError
 from .cached import cached_json
 from .geometry import RoutePath, decode_polyline
-from .http import session
+from .http import Throttle, send, session
 
 METRES_PER_MILE = 1609.344
+
+THROTTLE = Throttle(1.0)  # the demo server's fair-use limit is about one request a second
 
 
 def fetch(points, _load_lb, count):
@@ -34,7 +36,7 @@ def fetch(points, _load_lb, count):
 
 def _get(path, params):
     try:
-        response = session.get(f"{settings.OSRM_URL}/route/v1/driving/{path}", params=params, timeout=20)
+        response = send(THROTTLE, lambda: session.get(f"{settings.OSRM_URL}/route/v1/driving/{path}", params=params, timeout=20))
     except requests.RequestException as error:
         raise ProviderError("The routing service didn't respond. Please try again in a minute.") from error
     if response.status_code == 400:

@@ -13,11 +13,12 @@ from django.conf import settings
 from django.core.cache import cache
 
 from . import ProviderError
-from .http import session
+from .http import Throttle, send, session
 
 CELL_SIZES = (0.1, 0.15, 0.2, 0.3)  # degrees; 0.1 is about 7 miles
 MAX_LOCATIONS = 300
 BATCH_SIZE = 100
+THROTTLE = Throttle(0.5)  # Open-Meteo counts each location; space big batches out
 CACHE_SECONDS = 30 * 60
 FIELDS = ("wind_speed_10m", "wind_gusts_10m", "rain", "showers", "snowfall")
 
@@ -65,7 +66,7 @@ def get_forecasts(points, start, end):
     found = {c: cached[k] for c, k in keys.items() if k in cached}
     missing = sorted(c for c in keys if c not in found)
     batches = [missing[i : i + BATCH_SIZE] for i in range(0, len(missing), BATCH_SIZE)]
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         for batch, forecasts in zip(batches, pool.map(lambda b: _fetch(b, first, last), batches)):
             fresh = dict(zip(batch, forecasts))
             found.update(fresh)
@@ -86,7 +87,7 @@ def _fetch(cells, first, last):
         "end_hour": stamp(last),
     }
     try:
-        response = session.get(settings.OPEN_METEO_URL, params=params, timeout=30)
+        response = send(THROTTLE, lambda: session.get(settings.OPEN_METEO_URL, params=params, timeout=30))
     except requests.RequestException as error:
         raise ProviderError("The weather service didn't respond. Please try again in a minute.") from error
     if response.status_code == 429:

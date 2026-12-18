@@ -7,10 +7,13 @@ from django.conf import settings
 from . import ProviderError
 from .cached import cached_json
 from .geometry import RoutePath, decode_polyline, haversine
-from .http import session
+from .http import Throttle, send, session
 
 TRACTOR_TRAILER_LB = 33_000  # typical empty tractor and dry van
 LB_PER_TONNE = 2204.62
+
+
+THROTTLE = Throttle(1.0)  # the public server asks for about one request a second
 
 
 class Unavailable(ProviderError):
@@ -35,7 +38,7 @@ def fetch(points, load_lb, count):
 
 def _post(body):
     try:
-        response = session.post(f"{settings.VALHALLA_URL}/route", json=body, timeout=15)
+        response = send(THROTTLE, lambda: session.post(f"{settings.VALHALLA_URL}/route", json=body, timeout=15))
         if response.ok:
             return response.json()
     except requests.RequestException as error:

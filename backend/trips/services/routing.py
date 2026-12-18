@@ -65,7 +65,9 @@ def get_routes(origin, destination, load_lb):
 def _with_count(note, routes):
     if len(routes) >= ROUTE_COUNT:
         return note
-    return f"Only {len(routes)} distinct road{'s' if len(routes) > 1 else ''} connect these places, so fewer than three routes are shown. {note}"
+    if len(routes) == 1:
+        return f"Only one practical road links these places, so one route is shown. {note}"
+    return f"Only two practical roads link these places, so two routes are shown. {note}"
 
 
 def _three_routes(fetch, origin, destination, load_lb):
@@ -163,7 +165,7 @@ def _near_duplicate(a, b):
 def clean_road(name):
     """'I 76 West' -> 'I-76'"""
     name = re.sub(r"\s+(North|South|East|West|Expr|TEXpress)(bound)?$", "", name.strip())
-    return re.sub(r"^(I|US|[A-Z]{2}) (\d)", r"\1-\2", name)
+    return re.sub(r"^(I|US|[A-Z]{1,2}) (\d)", r"\1-\2", name)
 
 
 def name_routes(routes):

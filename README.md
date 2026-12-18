@@ -59,6 +59,9 @@ Production is one container, with Django serving the built React app:
   10 hours slower.
 - **Fewer than three roads.** Side routes that drive out and back down a dead end are rejected.
   If only one or two real roads exist (mountain towns, islands), the app shows those and says so.
+- **Free public APIs.** Valhalla, OSRM and Open-Meteo are free and rate-limited per caller, and a
+  hosted app shares its IP. Requests are spaced (about 1 per second for the routers) and retried
+  once on 429 or 5xx; results are cached, so repeat trips answer in about a second.
 - **Miles per level.** Each checkpoint stands for the road nearest to it, halfway to its neighbours.
 - **Wind** means sustained wind. Gusts are shown on the map but don't change the level.
 - **Slider hour 0** is the departure time. Departure is in the origin's local time, and each ETA is in the
