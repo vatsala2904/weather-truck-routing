@@ -6,6 +6,16 @@ truck reaches each point**, the load weight and the travel time.
 React, TypeScript, Material UI and MapLibre on the front; Django REST Framework on the back.
 No API keys or database needed.
 
+**Live app:** https://weather-truck-routing-xyd6.onrender.com (free hosting: the first visit after
+a quiet spell can take about 50 seconds to wake up).
+
+**Try this trip** to see every risk rule: Boise, Idaho to Winnemucca, Nevada, departing
+20 Dec 2026 at 1:00 PM, checkpoints every 10 miles. At 20,000 lb the 35-44 mph winds are High;
+at 42,000 lb they become Severe, and a 45-54 mph stretch becomes No Travel. (Forecasts change, so
+the exact miles may differ.)
+
+`GET /api/health/providers` checks that the routing and weather services answer from the server.
+
 ## Run it
 
 ```bash
