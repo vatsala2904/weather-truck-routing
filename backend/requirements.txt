@@ -1,0 +1,8 @@
+Django>=5.2,<6.1
+djangorestframework>=3.16
+requests>=2.32
+numpy>=2.1
+tzfpy>=1.0
+tzdata
+whitenoise>=6.9
+gunicorn>=23

@@ -1,0 +1,162 @@
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import numpy as np
+import requests
+from django.test import SimpleTestCase
+
+from trips.risk import Risk
+from trips.services import ProviderError, geocoding, valhalla
+from trips.services.geometry import RoutePath, decode_polyline, haversine, simplify
+from trips.services.heatmap import MAX_CELLS, _grid
+from trips.services.planner import plan_trip
+from trips.services.osrm import _trim_spur
+from trips.services.routing import Route, clean_road, get_routes, name_routes
+from trips.services.weather import MAX_LOCATIONS, Forecast, get_forecasts
+
+
+class GeometryTests(SimpleTestCase):
+    def test_haversine_chicago_to_denver(self):
+        self.assertAlmostEqual(haversine((41.8781, -87.6298), (39.7392, -104.9903)), 919, delta=3)
+
+    def test_decodes_the_reference_polyline(self):
+        points = decode_polyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@", precision=5)
+        self.assertEqual(points, [(38.5, -120.2), (40.7, -120.95), (43.252, -126.453)])
+
+    def test_simplify_drops_points_on_a_straight_line(self):
+        self.assertEqual(simplify([(0, 0), (0, 1), (0, 2), (1, 2)]), [(0, 0), (0, 2), (1, 2)])
+
+    def test_eta_follows_each_stretch_rather_than_an_average_speed(self):
+        path = RoutePath([(0, 0), (0, 1), (0, 2)], [0, 10, 70], [0, 1800, 5400])
+        self.assertEqual(path.at_mile(10)[1], 1800)
+        self.assertEqual(path.at_mile(40)[1], 3600)
+
+    def test_checkpoints_always_end_at_the_destination(self):
+        path = RoutePath([(0, 0), (0, 1)], [0, 120], [0, 100])
+        self.assertEqual(path.checkpoint_miles(50), [0, 50, 100, 120])
+        path.miles = [0, 101]
+        self.assertEqual(path.checkpoint_miles(50), [0, 50, 101])
+
+
+class ForecastTests(SimpleTestCase):
+    forecast = Forecast(start=100, wind=[10, 20, 30], gust=[10, 20, 30], rain=[0, 0.5, 0], snow=[0, 0, 2])
+
+    def test_wind_is_interpolated_and_rain_uses_the_hour_it_fell_in(self):
+        wind, _, rain, snow = self.forecast.at(100.5 * 3600)
+        self.assertEqual((wind, rain, snow), (15, 0.5, 0))
+
+    def test_times_outside_the_forecast_are_an_error_not_a_guess(self):
+        with self.assertRaises(ProviderError):
+            self.forecast.at(110 * 3600)
+
+
+class ForecastBatchTests(SimpleTestCase):
+    def test_a_coast_to_coast_trip_stays_within_the_location_budget(self):
+        points = [(30 + i * 0.02, -120 + i * 0.05) for i in range(900)]
+        start = datetime(2027, 1, 10, tzinfo=timezone.utc)
+        with (
+            patch("trips.services.weather.cache.get_many", return_value={}),
+            patch("trips.services.weather.cache.set_many"),
+            patch("trips.services.weather._fetch", side_effect=lambda cells, *_: [c for c in cells]) as fetch,
+        ):
+            self.assertEqual(len(get_forecasts(points, start, start)), 900)
+        self.assertLessEqual(sum(len(call.args[0]) for call in fetch.call_args_list), MAX_LOCATIONS)
+
+
+class HeatmapGridTests(SimpleTestCase):
+    def test_long_corridors_stay_within_the_cell_budget(self):
+        corridor = [(34 + i * 0.07, -118 + i * 0.44) for i in range(100)]
+        mask = _grid(np.array(corridor))[3]
+        self.assertTrue(0 < mask.sum() <= MAX_CELLS)
+
+
+class PlanTests(SimpleTestCase):
+    """The whole pipeline with fake providers: a short stormy route against a longer calm one."""
+
+    def test_uses_weather_at_the_eta_and_picks_the_calm_route(self):
+        stormy = Route(RoutePath([(41.0, -100.0), (41.0, -98.0)], [0, 100], [0, 7200]), name="Storm Rd")
+        calm = Route(RoutePath([(41.0, -100.0), (39.0, -99.0), (41.0, -98.0)], [0, 80, 160], [0, 5400, 10800]), name="Calm Rd")
+        departure = datetime(2027, 1, 10, 8, 0)
+
+        def forecasts(points, start, end):
+            first = int(start.timestamp() // 3600)
+            quiet = Forecast(first, [5] * 9, [5] * 9, [0] * 9, [0] * 9)
+            # Wind at the stormy midpoint only rises one hour after departure.
+            rising = Forecast(first, [5, 50, 5] + [5] * 6, [60] * 9, [0] * 9, [0] * 9)
+            return [rising if p == (41.0, -99.0) else quiet for p in points]
+
+        with (
+            patch("trips.services.planner.get_routes", return_value=([stormy, calm], "note")),
+            patch("trips.services.planner.get_forecasts", side_effect=forecasts),
+        ):
+            place = lambda lat, lon: {"label": "x", "lat": lat, "lon": lon}  # noqa: E731
+            result = plan_trip(place(41.0, -100.0), place(41.0, -98.0), departure, 20_000, 50)
+
+        self.assertEqual(result["recommended_id"], 2)
+        storm = next(r for r in result["routes"] if r["id"] == 1)["checkpoints"][1]
+        self.assertEqual((storm["wind_mph"], storm["level"]), (50, Risk.SEVERE))
+        left, reached = (datetime.fromisoformat(t) for t in (result["departure_utc"], storm["eta"]))
+        self.assertEqual(reached - left, timedelta(hours=1))
+        self.assertTrue(result["departure_local"].startswith("2027-01-10T08:00:00-06:00"))  # Nebraska time
+
+
+class RoutingTests(SimpleTestCase):
+    def test_trims_the_out_and_back_to_a_via_point(self):
+        a, b, off, c = (0, 0), (0, 1), (1, 1), (0, 2)
+        segments = [(a, b, 1, 1), (b, off, 1, 1), (off, b, 1, 1), (b, c, 1, 1)]
+        self.assertEqual(_trim_spur(segments, 2), [(a, b, 1, 1), (b, c, 1, 1)])
+
+    def test_names_show_what_sets_a_route_apart(self):
+        path = RoutePath([(0, 0), (0, 1)], [0, 1000], [0, 1])
+        routes = [Route(path, {"I 80": 800, "I 76 West": 180}), Route(path, {"I 80": 500, "I 76": 180, "US 30": 300})]
+        name_routes(routes)
+        self.assertEqual([r.name for r in routes], ["I-80", "I-80 and US-30"])
+        self.assertEqual(clean_road("Martin Luther King Jr Freeway"), "Martin Luther King Jr Freeway")
+
+    def test_falls_back_to_osrm_and_tops_up_to_three_routes(self):
+        def fake_osrm(points, _load, _count):
+            via = points[1] if len(points) == 3 else (41.0, -99.0)
+            path = RoutePath([points[0], via, points[-1]], [0, 60, 120], [0, 3600, 7200 + len(points)])
+            return [(path, {f"Road {via}": 120})]
+
+        with (
+            patch("trips.services.valhalla.fetch", side_effect=valhalla.Unavailable("down")),
+            patch("trips.services.osrm.fetch", side_effect=fake_osrm),
+        ):
+            routes, note = get_routes((41.0, -100.0), (41.0, -98.0), 20_000)
+        self.assertEqual(len(routes), 3)
+        self.assertIn("backup", note)
+
+
+class GeocodingTests(SimpleTestCase):
+    places = [{"label": "Boston, Massachusetts, US", "lat": 42.36, "lon": -71.06}]
+
+    @patch("trips.services.geocoding.cache")
+    def test_uses_the_backup_when_the_first_service_is_down(self, cache):
+        cache.get.return_value = None
+        with (
+            patch("trips.services.geocoding._photon", side_effect=requests.ConnectionError),
+            patch("trips.services.geocoding._open_meteo", return_value=self.places) as backup,
+        ):
+            self.assertEqual(geocoding.search("Boston"), self.places)
+            backup.side_effect = requests.ConnectionError
+            with self.assertRaises(ProviderError):
+                geocoding.search("Boston")
+
+
+class BacktrackTests(SimpleTestCase):
+    @staticmethod
+    def path(points):
+        miles = [0.0]
+        for a, b in zip(points, points[1:]):
+            miles.append(miles[-1] + haversine(a, b))
+        return RoutePath(points, miles, [m * 60 for m in miles])
+
+    def test_through_route_does_not_backtrack(self):
+        from trips.services.routing import _backtrack_share
+        self.assertEqual(_backtrack_share(self.path([(32.0, 76.5), (31.8, 76.5), (31.6, 76.5)])), 0)
+
+    def test_dead_end_detour_is_detected(self):
+        from trips.services.routing import MAX_BACKTRACK, _backtrack_share
+        spur = self.path([(32.0, 76.5), (31.8, 76.5), (31.8, 76.6), (31.8, 76.5), (31.6, 76.5)])
+        self.assertGreater(_backtrack_share(spur), MAX_BACKTRACK)
