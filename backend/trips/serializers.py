@@ -1,4 +1,4 @@
-from datetime import timezone
+from datetime import UTC
 
 from rest_framework import serializers
 
@@ -52,9 +52,11 @@ class PlanSerializer(serializers.Serializer):
 
 class HeatmapSerializer(serializers.Serializer):
     corridor = serializers.ListField(
-        child=serializers.ListField(child=serializers.FloatField(min_value=-180, max_value=180), min_length=2, max_length=2),
+        child=serializers.ListField(
+            child=serializers.FloatField(min_value=-180, max_value=180), min_length=2, max_length=2
+        ),
         min_length=1,
         max_length=1500,
     )
-    departure_utc = serializers.DateTimeField(default_timezone=timezone.utc)
+    departure_utc = serializers.DateTimeField(default_timezone=UTC)
     load_lb = serializers.IntegerField(min_value=0, max_value=MAX_LOAD_LB)

@@ -1,4 +1,5 @@
 """Settings. The app is stateless: no database, only a file cache for provider responses."""
+
 import os
 import tempfile
 from pathlib import Path

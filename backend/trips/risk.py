@@ -4,6 +4,7 @@ The brief writes wind bands in whole mph ("25-34", "35-44"), so readings are rou
 precision people see (see round_reading) before they are classified. The level shown can then
 never disagree with the number next to it.
 """
+
 from dataclasses import dataclass
 from enum import IntEnum
 

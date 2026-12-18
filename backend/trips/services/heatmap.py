@@ -4,6 +4,7 @@ All 49 hours go to the browser in one response, so moving the slider never waits
 network. Grid rows are even in Web Mercator, which lets the map draw the grid as an image
 without distortion.
 """
+
 from datetime import timedelta
 from math import atan, degrees, exp, log, pi, radians, tan
 
@@ -20,7 +21,7 @@ MIN_STEP, STEP_GROWTH = 0.12, 1.15  # degrees
 def build(corridor, departure, load_lb, hours):
     west, north, step, mask = _grid(np.array(corridor, dtype=float))
     rows, cols = mask.shape
-    cells = [(int(r), int(c)) for r, c in zip(*np.nonzero(mask))]
+    cells = [(int(r), int(c)) for r, c in zip(*np.nonzero(mask), strict=True)]
     points = [(_lat(north - (r + 0.5) * step), west + (c + 0.5) * step) for r, c in cells]
     forecasts = get_forecasts(points, departure, departure + timedelta(hours=hours))
 

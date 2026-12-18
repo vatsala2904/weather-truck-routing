@@ -9,7 +9,12 @@ def route(id, hours=10, average=0.0, **miles):
     worst = max((level for level, m in levels.items() if m), default=Risk.LOW)
     return {
         "id": id,
-        "summary": {"miles_by_level": levels, "average_risk": average, "worst_level": worst, "duration_s": hours * 3600},
+        "summary": {
+            "miles_by_level": levels,
+            "average_risk": average,
+            "worst_level": worst,
+            "duration_s": hours * 3600,
+        },
     }
 
 
@@ -21,7 +26,8 @@ class RecommendTests(SimpleTestCase):
         _, best, reason = recommend([route(1, hours=8, severe=20), route(2, hours=14, high=200, average=1.5)])
         self.assertEqual(best["id"], 2)
         self.assertEqual(
-            reason, "It has no Severe miles; the next-best route has 20. It takes 6 h 0 min longer than the fastest option."
+            reason,
+            "It has no Severe miles; the next-best route has 20. It takes 6 h 0 min longer than the fastest option.",
         )
 
     def test_high_miles_break_a_severe_tie(self):

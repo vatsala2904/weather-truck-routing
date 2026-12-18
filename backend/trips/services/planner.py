@@ -1,5 +1,6 @@
 """Puts it together: routes -> checkpoints -> forecast at each ETA -> risk -> recommendation."""
-from datetime import datetime, timedelta, timezone
+
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from tzfpy import get_tz
@@ -21,17 +22,15 @@ def local_zone(lat, lon):
 def plan_trip(origin, destination, departure_local, load_lb, interval):
     """origin/destination: {label, lat, lon}. departure_local: naive time on the origin's clock."""
     start, end = (origin["lat"], origin["lon"]), (destination["lat"], destination["lon"])
-    departure = departure_local.replace(tzinfo=local_zone(*start)).astimezone(timezone.utc)
+    departure = departure_local.replace(tzinfo=local_zone(*start)).astimezone(UTC)
     routes, routing_note = get_routes(start, end, load_lb)
 
-    marks = [
-        [(mile, *route.path.at_mile(mile)) for mile in route.path.checkpoint_miles(interval)] for route in routes
-    ]
+    marks = [[(mile, *route.path.at_mile(mile)) for mile in route.path.checkpoint_miles(interval)] for route in routes]
     latest = departure + timedelta(seconds=max(r.path.total_seconds for r in routes))
     forecasts = iter(get_forecasts([point for route in marks for _, point, _ in route], departure, latest))
 
     results = []
-    for number, (route, route_marks) in enumerate(zip(routes, marks), start=1):
+    for number, (route, route_marks) in enumerate(zip(routes, marks, strict=True), start=1):
         checkpoints = [
             _checkpoint(i, mile, point, departure + timedelta(seconds=seconds), next(forecasts), load_lb)
             for i, (mile, point, seconds) in enumerate(route_marks)
@@ -109,6 +108,6 @@ def _corridor(routes):
 
 
 def forecast_window_ok(departure_local, lat, lon, max_days):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     departure = departure_local.replace(tzinfo=local_zone(lat, lon))
     return now - timedelta(hours=1) <= departure <= now + timedelta(days=max_days)

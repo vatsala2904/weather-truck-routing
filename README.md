@@ -30,6 +30,8 @@ npm install && npm run dev
 ```
 
 Tests: `DJANGO_DEBUG=1 .venv/bin/python manage.py test` in `backend`, `npm test` in `frontend`.
+Lint: `pip install -r requirements-dev.txt`, then `ruff check . && ruff format --check .` in `backend`;
+TypeScript runs in strict mode. GitHub Actions runs all of these on every push.
 
 Production is one container, with Django serving the built React app:
 `docker build -t truck-routing . && docker run -p 8000:8000 -e DJANGO_SECRET_KEY=change-me truck-routing`.

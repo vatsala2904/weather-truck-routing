@@ -1,4 +1,5 @@
 """Place search: Photon (streets and cities), with Open-Meteo (cities) as a backup."""
+
 import requests
 from django.conf import settings
 from django.core.cache import cache
@@ -54,7 +55,9 @@ def _open_meteo(query):
         if results:
             in_state = [r for r in results if rest and all(w in r.get("admin1", "").lower() for w in rest)]
             chosen = in_state or results
-            return _unique([((r["name"], r.get("admin1"), r["country_code"]), r["latitude"], r["longitude"]) for r in chosen])
+            return _unique(
+                [((r["name"], r.get("admin1"), r["country_code"]), r["latitude"], r["longitude"]) for r in chosen]
+            )
     return []
 
 

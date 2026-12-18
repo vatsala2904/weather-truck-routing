@@ -3,6 +3,7 @@
 OSRM has no truck profile. Its times are still usable: on Chicago to Denver its public server
 averages about 57 mph, slower than Valhalla's truck time for the same trip.
 """
+
 from collections import defaultdict
 
 import requests
@@ -36,7 +37,9 @@ def fetch(points, _load_lb, count):
 
 def _get(path, params):
     try:
-        response = send(THROTTLE, lambda: session.get(f"{settings.OSRM_URL}/route/v1/driving/{path}", params=params, timeout=20))
+        response = send(
+            THROTTLE, lambda: session.get(f"{settings.OSRM_URL}/route/v1/driving/{path}", params=params, timeout=20)
+        )
     except requests.RequestException as error:
         raise ProviderError("The routing service didn't respond. Please try again in a minute.") from error
     if response.status_code == 400:
@@ -66,7 +69,7 @@ def _parse(route):
     shape = decode_polyline(route["geometry"])
     segments, leg_ends, road_miles, index = [], [], defaultdict(float), 0
     for leg in route["legs"]:
-        for metres, secs in zip(leg["annotation"]["distance"], leg["annotation"]["duration"]):
+        for metres, secs in zip(leg["annotation"]["distance"], leg["annotation"]["duration"], strict=True):
             if index + 1 < len(shape):
                 segments.append((shape[index], shape[index + 1], metres / METRES_PER_MILE, secs))
             index += 1

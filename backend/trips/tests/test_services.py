@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from unittest.mock import patch
 
 import numpy as np
@@ -9,8 +10,8 @@ from trips.risk import Risk
 from trips.services import ProviderError, geocoding, valhalla
 from trips.services.geometry import RoutePath, decode_polyline, haversine, simplify
 from trips.services.heatmap import MAX_CELLS, _grid
-from trips.services.planner import plan_trip
 from trips.services.osrm import _trim_spur
+from trips.services.planner import plan_trip
 from trips.services.routing import Route, clean_road, get_routes, name_routes
 from trips.services.weather import MAX_LOCATIONS, Forecast, get_forecasts
 
@@ -53,11 +54,11 @@ class ForecastTests(SimpleTestCase):
 class ForecastBatchTests(SimpleTestCase):
     def test_a_coast_to_coast_trip_stays_within_the_location_budget(self):
         points = [(30 + i * 0.02, -120 + i * 0.05) for i in range(900)]
-        start = datetime(2027, 1, 10, tzinfo=timezone.utc)
+        start = datetime(2027, 1, 10, tzinfo=UTC)
         with (
             patch("trips.services.weather.cache.get_many", return_value={}),
             patch("trips.services.weather.cache.set_many"),
-            patch("trips.services.weather._fetch", side_effect=lambda cells, *_: [c for c in cells]) as fetch,
+            patch("trips.services.weather._fetch", side_effect=lambda cells, *_: list(cells)) as fetch,
         ):
             self.assertEqual(len(get_forecasts(points, start, start)), 900)
         self.assertLessEqual(sum(len(call.args[0]) for call in fetch.call_args_list), MAX_LOCATIONS)
@@ -75,7 +76,9 @@ class PlanTests(SimpleTestCase):
 
     def test_uses_weather_at_the_eta_and_picks_the_calm_route(self):
         stormy = Route(RoutePath([(41.0, -100.0), (41.0, -98.0)], [0, 100], [0, 7200]), name="Storm Rd")
-        calm = Route(RoutePath([(41.0, -100.0), (39.0, -99.0), (41.0, -98.0)], [0, 80, 160], [0, 5400, 10800]), name="Calm Rd")
+        calm = Route(
+            RoutePath([(41.0, -100.0), (39.0, -99.0), (41.0, -98.0)], [0, 80, 160], [0, 5400, 10800]), name="Calm Rd"
+        )
         departure = datetime(2027, 1, 10, 8, 0)
 
         def forecasts(points, start, end):
@@ -89,7 +92,7 @@ class PlanTests(SimpleTestCase):
             patch("trips.services.planner.get_routes", return_value=([stormy, calm], "note")),
             patch("trips.services.planner.get_forecasts", side_effect=forecasts),
         ):
-            place = lambda lat, lon: {"label": "x", "lat": lat, "lon": lon}  # noqa: E731
+            place = lambda lat, lon: {"label": "x", "lat": lat, "lon": lon}
             result = plan_trip(place(41.0, -100.0), place(41.0, -98.0), departure, 20_000, 50)
 
         self.assertEqual(result["recommended_id"], 2)
@@ -148,16 +151,18 @@ class BacktrackTests(SimpleTestCase):
     @staticmethod
     def path(points):
         miles = [0.0]
-        for a, b in zip(points, points[1:]):
+        for a, b in pairwise(points):
             miles.append(miles[-1] + haversine(a, b))
         return RoutePath(points, miles, [m * 60 for m in miles])
 
     def test_through_route_does_not_backtrack(self):
         from trips.services.routing import _backtrack_share
+
         self.assertEqual(_backtrack_share(self.path([(32.0, 76.5), (31.8, 76.5), (31.6, 76.5)])), 0)
 
     def test_dead_end_detour_is_detected(self):
         from trips.services.routing import MAX_BACKTRACK, _backtrack_share
+
         spur = self.path([(32.0, 76.5), (31.8, 76.5), (31.8, 76.6), (31.8, 76.5), (31.6, 76.5)])
         self.assertGreater(_backtrack_share(spur), MAX_BACKTRACK)
 
@@ -165,14 +170,34 @@ class BacktrackTests(SimpleTestCase):
 class AvoidBoxTests(SimpleTestCase):
     def test_box_is_closed_and_under_valhalla_size_limit(self):
         from trips.services.routing import AVOID_HALF_MILES, _box
+
         ring = _box(43.0, -117.0, AVOID_HALF_MILES)
         self.assertEqual(ring[0], ring[-1])
-        perimeter_km = sum(haversine(a, b) for a, b in zip(ring, ring[1:])) * 1.609344
+        perimeter_km = sum(haversine(a, b) for a, b in pairwise(ring)) * 1.609344
         self.assertLess(perimeter_km, 10)
 
     @patch("trips.services.valhalla._post")
     def test_avoid_polygon_is_sent_as_lon_lat(self, post):
         post.side_effect = ProviderError("stop")
         with self.assertRaises(ProviderError):
-            valhalla.fetch([(43.0, -117.0), (41.0, -118.0)], 0, 1, avoid=[[(43.0, -117.1), (43.1, -117.1), (43.0, -117.1)]])
+            valhalla.fetch(
+                [(43.0, -117.0), (41.0, -118.0)], 0, 1, avoid=[[(43.0, -117.1), (43.1, -117.1), (43.0, -117.1)]]
+            )
         self.assertEqual(post.call_args[0][0]["exclude_polygons"][0][0], [-117.1, 43.0])
+
+
+class ProviderCheckTests(SimpleTestCase):
+    def test_reports_each_provider_without_raising(self):
+        from trips.services import providers
+
+        class Reply:
+            ok, status_code = True, 200
+            elapsed = timedelta(seconds=0.25)
+
+        def down():
+            raise requests.ConnectionError("no route to host")
+
+        with patch.dict(providers.PROBES, {"valhalla": lambda: Reply(), "osrm": down, "open_meteo": lambda: Reply()}):
+            report = providers.check()
+        self.assertEqual(report["valhalla"], {"ok": True, "status": 200, "seconds": 0.25})
+        self.assertEqual(report["osrm"], {"ok": False, "error": "ConnectionError"})

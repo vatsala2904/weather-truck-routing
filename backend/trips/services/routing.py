@@ -6,6 +6,7 @@ public server refuses trips over 1,500 km, so long trips, and any time it is dow
 Both routers return "up to" N alternatives, and often only two on long US trips. When that
 happens we ask for more routes through a point placed to one side of the main route.
 """
+
 import re
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -93,60 +94,60 @@ def _three_routes(fetch, origin, destination, load_lb):
 
 
 def _add_side_routes(fetch, routes, origin, destination, load_lb):
+    """Top up `routes` to three with real alternatives. Raises nothing: a trip may have fewer."""
     main = routes[0].path
     fastest = min(r.path.total_seconds for r in routes)
-    spare = []
+    spare = []  # usable but similar routes, kept in case nothing better turns up
 
-    def fetch_candidate(side_point):
-        position, offset = side_point
-        via = _side_point(main, origin, destination, position, offset)
-        try:
-            return Route(*fetch([origin, via, destination], load_lb, 1)[0])
-        except ProviderError:
-            return None  # for example, the point landed in a lake
+    def consider(candidate, max_detour):
+        if candidate is None or candidate.path.total_seconds > fastest * max_detour:
+            return
+        if _backtrack_share(candidate.path) > MAX_BACKTRACK:
+            return
+        overlap = max(_overlap(candidate.path, route.path) for route in routes)
+        if overlap <= MAX_OVERLAP:
+            routes.append(candidate)
+        else:
+            spare.append((overlap, candidate))
 
-    # Alternative requests are independent. Running them concurrently prevents a weak public
-    # provider from turning six 30-second timeouts into a multi-minute loading screen.
+    # 1. Through a point beside the main route. Requests overlap their network wait; the
+    #    provider's throttle still spaces them out.
     with ThreadPoolExecutor(max_workers=3) as pool:
-        futures = [pool.submit(fetch_candidate, side_point) for side_point in SIDE_POINTS]
-        candidates = (future.result() for future in futures)
-        for candidate in candidates:
-            if candidate is None or _backtrack_share(candidate.path) > MAX_BACKTRACK:
-                continue
-            if candidate.path.total_seconds > fastest * MAX_DETOUR:
-                continue
-            overlap = max(_overlap(candidate.path, route.path) for route in routes)
-            if overlap <= MAX_OVERLAP:
-                routes.append(candidate)
-            else:
-                spare.append((overlap, candidate))
+        futures = [
+            pool.submit(_try, fetch, [origin, _side_point(main, origin, destination, *side), destination], load_lb)
+            for side in SIDE_POINTS
+        ]
+        for future in futures:
+            consider(future.result(), MAX_DETOUR)
             if len(routes) == ROUTE_COUNT:
-                for future in futures:
-                    future.cancel()
+                for rest in futures:
+                    rest.cancel()
                 break
-    if len(routes) < ROUTE_COUNT and fetch is valhalla.fetch:
+
+    # 2. Valhalla only: avoid a small box on the main road, so it must take the next corridor.
+    if fetch is valhalla.fetch:
         for position in AVOID_POSITIONS:
-            (lat, lon), _ = main.at_mile(main.total_miles * position)
-            try:
-                candidate = Route(*fetch([origin, destination], load_lb, 1, avoid=[_box(lat, lon, AVOID_HALF_MILES)])[0])
-            except ProviderError:
-                continue
-            if candidate.path.total_seconds > fastest * AVOID_MAX_DETOUR or _backtrack_share(candidate.path) > MAX_BACKTRACK:
-                continue
-            overlap = max(_overlap(candidate.path, route.path) for route in routes)
-            if overlap <= MAX_OVERLAP:
-                routes.append(candidate)
-            else:
-                spare.append((overlap, candidate))
             if len(routes) == ROUTE_COUNT:
                 break
-    # Short trips can have little real choice: fall back to the least similar ones we saw.
-    spare.sort(key=lambda item: item[0])
-    for _, candidate in spare:
+            (lat, lon), _ = main.at_mile(main.total_miles * position)
+            consider(
+                _try(fetch, [origin, destination], load_lb, avoid=[_box(lat, lon, AVOID_HALF_MILES)]), AVOID_MAX_DETOUR
+            )
+
+    # 3. Short trips can have little real choice: use the least similar ones we saw.
+    for _, candidate in sorted(spare, key=lambda item: item[0]):
         if len(routes) == ROUTE_COUNT:
             break
         if not any(_near_duplicate(candidate.path, route.path) for route in routes):
             routes.append(candidate)
+
+
+def _try(fetch, points, load_lb, **options):
+    """One route through `points`, or None if the router can't make it (a via point in a lake)."""
+    try:
+        return Route(*fetch(points, load_lb, 1, **options)[0])
+    except ProviderError:
+        return None
 
 
 def _side_point(path, origin, destination, position, offset):
@@ -161,8 +162,13 @@ def _box(lat, lon, half_miles):
     """A closed square ring of (lat, lon) around a point."""
     d_lat = half_miles / 69.0
     d_lon = half_miles / (69.0 * cos(radians(lat)))
-    return [(lat - d_lat, lon - d_lon), (lat - d_lat, lon + d_lon), (lat + d_lat, lon + d_lon),
-            (lat + d_lat, lon - d_lon), (lat - d_lat, lon - d_lon)]
+    return [
+        (lat - d_lat, lon - d_lon),
+        (lat - d_lat, lon + d_lon),
+        (lat + d_lat, lon + d_lon),
+        (lat + d_lat, lon - d_lon),
+        (lat - d_lat, lon - d_lon),
+    ]
 
 
 def _overlap(a, b):
@@ -208,7 +214,7 @@ def name_routes(routes):
             merged[clean_road(road)] += miles
         totals.append(merged)
     used = set()
-    for route, roads in zip(routes, totals):
+    for route, roads in zip(routes, totals, strict=True):
         others = [t for t in totals if t is not roads]
         main = max(roads, key=roads.get, default="")
         unique = {r: m - max((o.get(r, 0) for o in others), default=0) for r, m in roads.items() if r != main}

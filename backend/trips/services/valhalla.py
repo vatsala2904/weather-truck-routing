@@ -1,4 +1,5 @@
 """Truck routes from Valhalla."""
+
 from collections import defaultdict
 
 import requests
@@ -65,7 +66,7 @@ def _parse(trip):
                 continue
             pieces = [haversine(shape[i], shape[i + 1]) for i in range(first, last)]
             measured = sum(pieces) or 1.0
-            for i, piece in zip(range(first, last), pieces):
+            for i, piece in zip(range(first, last), pieces, strict=True):
                 points.append(shape[i + 1])
                 miles.append(miles[-1] + step["length"] * piece / measured)
                 seconds.append(seconds[-1] + step["time"] * piece / measured)

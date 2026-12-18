@@ -1,4 +1,5 @@
 """Route ranking, in the brief's order: Severe miles, High miles, average risk, travel time."""
+
 from .risk import Risk
 
 # Average risk is compared at one decimal (on the 0-5 scale). Smaller gaps come from a single
@@ -8,7 +9,7 @@ AVERAGE_RISK_DECIMALS = 1
 
 def summarise(checkpoints, total_miles):
     """Give each checkpoint the stretch of road nearest to it, then total the miles per level."""
-    miles_by_level = {level: 0.0 for level in Risk}
+    miles_by_level = dict.fromkeys(Risk, 0.0)
     weighted = 0.0
     for i, point in enumerate(checkpoints):
         start = 0.0 if i == 0 else (checkpoints[i - 1]["mile"] + point["mile"]) / 2
@@ -46,7 +47,11 @@ def recommend(routes):
     ordered = sorted(routes, key=lambda r: rank_key(r["summary"]))
     best = ordered[0]
     if best["summary"]["worst_level"] == Risk.NO_TRAVEL:
-        return ordered, None, "Every route has a No Travel stretch at the time you would reach it. Choose another departure time."
+        return (
+            ordered,
+            None,
+            "Every route has a No Travel stretch at the time you would reach it. Choose another departure time.",
+        )
     if len(ordered) == 1:
         return ordered, best, "Only one route is available."
     return ordered, best, _explain(best, ordered[1], ordered)
@@ -58,13 +63,18 @@ def _explain(best, runner_up, routes):
     if decided_by is None:
         return "Equal to the next-best route on every measure."
     if CRITERIA[decided_by] == "travel time":
-        return f"Weather risk is about the same as the next-best route, and this one is {_gap(theirs[-1] - ours[-1])} faster."
+        faster_by = _gap(theirs[-1] - ours[-1])
+        return f"Weather risk is about the same as the next-best route, and this one is {faster_by} faster."
     ours_display = f"{ours[decided_by]:.6g}" if ours[decided_by] else "no"
     reason = f"It has {ours_display} {CRITERIA[decided_by]}; the next-best route has {theirs[decided_by]:.6g}."
     if CRITERIA[decided_by] == "average risk":
         reason = "It has a lower distance-weighted average risk than the next-best route."
     extra = best["summary"]["duration_s"] - min(r["summary"]["duration_s"] for r in routes)
-    return f"{reason} It takes {_gap(extra)} longer than the fastest option." if extra >= 60 else f"{reason} It's also the fastest."
+    return (
+        f"{reason} It takes {_gap(extra)} longer than the fastest option."
+        if extra >= 60
+        else f"{reason} It's also the fastest."
+    )
 
 
 def _gap(seconds):

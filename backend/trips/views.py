@@ -3,7 +3,9 @@ from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
 
 from .serializers import HeatmapSerializer, PlanSerializer
-from .services import ProviderError, geocoding, heatmap as heatmap_service
+from .services import ProviderError, geocoding
+from .services import heatmap as heatmap_service
+from .services import providers as provider_check
 from .services.planner import HEATMAP_HOURS, plan_trip
 
 
@@ -34,26 +36,7 @@ def health(_request):
 
 @api_view(["GET"])
 def providers(_request):
-    """Reach each free provider once with a tiny request, so a deploy can be checked end to end."""
-    from django.conf import settings
-    from .services.http import session
-
-    probes = {
-        "valhalla": lambda: session.post(f"{settings.VALHALLA_URL}/route", timeout=15, json={
-            "locations": [{"lat": 41.88, "lon": -87.63}, {"lat": 41.9, "lon": -87.65}], "costing": "truck"}),
-        "osrm": lambda: session.get(f"{settings.OSRM_URL}/route/v1/driving/-87.63,41.88;-87.65,41.9", timeout=15),
-        "open_meteo": lambda: session.get(settings.OPEN_METEO_URL, timeout=15, params={
-            "latitude": 41.88, "longitude": -87.63, "hourly": "wind_speed_10m", "forecast_days": 1}),
-    }
-    report = {}
-    for name, probe in probes.items():
-        try:
-            response = probe()
-            report[name] = {"status": response.status_code, "body": response.text[:160] if not response.ok else "ok",
-                            "seconds": round(response.elapsed.total_seconds(), 2)}
-        except Exception as error:  # noqa: BLE001 - report any failure as text
-            report[name] = {"error": type(error).__name__, "detail": str(error)[:160]}
-    return Response(report)
+    return Response(provider_check.check())
 
 
 @api_view(["GET"])

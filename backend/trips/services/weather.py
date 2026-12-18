@@ -3,9 +3,10 @@
 The free API allows 600 locations a minute. Nearby points share a cell, and cells grow on very
 long trips, so one trip plus its heatmap stays inside that limit.
 """
+
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from math import ceil, floor
 
 import requests
@@ -67,15 +68,15 @@ def get_forecasts(points, start, end):
     missing = sorted(c for c in keys if c not in found)
     batches = [missing[i : i + BATCH_SIZE] for i in range(0, len(missing), BATCH_SIZE)]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        for batch, forecasts in zip(batches, pool.map(lambda b: _fetch(b, first, last), batches)):
-            fresh = dict(zip(batch, forecasts))
+        for batch, forecasts in zip(batches, pool.map(lambda b: _fetch(b, first, last), batches), strict=True):
+            fresh = dict(zip(batch, forecasts, strict=True))
             found.update(fresh)
             cache.set_many({keys[c]: f for c, f in fresh.items()}, CACHE_SECONDS)
     return [found[c] for c in cells]
 
 
 def _fetch(cells, first, last):
-    stamp = lambda hour: (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(hours=hour)).strftime("%Y-%m-%dT%H:%M")  # noqa: E731
+    stamp = lambda hour: (datetime(1970, 1, 1, tzinfo=UTC) + timedelta(hours=hour)).strftime("%Y-%m-%dT%H:%M")
     params = {
         "latitude": ",".join(f"{lat:.2f}" for lat, _ in cells),
         "longitude": ",".join(f"{lon:.2f}" for _, lon in cells),
@@ -91,7 +92,9 @@ def _fetch(cells, first, last):
     except requests.RequestException as error:
         raise ProviderError("The weather service didn't respond. Please try again in a minute.") from error
     if response.status_code == 429:
-        raise ProviderError("The free weather service's limit was reached. Wait a minute, or use a wider checkpoint interval.")
+        raise ProviderError(
+            "The free weather service's limit was reached. Wait a minute, or use a wider checkpoint interval."
+        )
     if not response.ok:
         raise ProviderError("The weather service couldn't forecast this trip. Please try again.")
     data = response.json()
@@ -102,5 +105,5 @@ def _fetch(cells, first, last):
 
 
 def _parse(hourly, first):
-    rain = [None if r is None else r + (s or 0) for r, s in zip(hourly["rain"], hourly["showers"])]
+    rain = [None if r is None else r + (s or 0) for r, s in zip(hourly["rain"], hourly["showers"], strict=True)]
     return Forecast(first, hourly["wind_speed_10m"], hourly["wind_gusts_10m"], rain, hourly["snowfall"])

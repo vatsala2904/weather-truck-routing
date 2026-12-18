@@ -1,4 +1,5 @@
 """Distance and polyline helpers. Coordinates are (lat, lon); distances are miles."""
+
 from bisect import bisect_left
 from math import asin, cos, radians, sin, sqrt
 
@@ -73,7 +74,7 @@ class RoutePath:
         i = min(max(bisect_left(self.miles, mile), 1), len(self.miles) - 1)
         span = self.miles[i] - self.miles[i - 1]
         t = 0.0 if span == 0 else min(max((mile - self.miles[i - 1]) / span, 0.0), 1.0)
-        mix = lambda a, b: a + (b - a) * t  # noqa: E731
+        mix = lambda a, b: a + (b - a) * t
         (lat1, lon1), (lat2, lon2) = self.points[i - 1], self.points[i]
         return (mix(lat1, lat2), mix(lon1, lon2)), mix(self.seconds[i - 1], self.seconds[i])
 
