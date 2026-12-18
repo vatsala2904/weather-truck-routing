@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 
 const theme = createTheme({
-  palette: { primary: { main: "#661d36" }, success: { main: "#2f765c" }, background: { default: "#f8f4ed" } },
+  palette: { primary: { main: "#0b4a59" }, success: { main: "#2f765c" }, background: { default: "#f8f4ed" } },
   shape: { borderRadius: 10 },
   typography: {
     fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",

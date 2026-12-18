@@ -1,3 +1,4 @@
+from django.conf import settings
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
@@ -35,7 +36,8 @@ def _first_message(errors, field=""):
 
 @api_view(["GET"])
 def health(_request):
-    return Response({"status": "ok"})
+    # The revision lets anyone check from the public URL which commit is actually deployed.
+    return Response({"status": "ok", "revision": settings.REVISION})
 
 
 @api_view(["GET"])

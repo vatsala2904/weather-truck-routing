@@ -50,6 +50,20 @@ STATIC_URL = "/static/"
 # In production Django also serves the built React app, so there is one origin and no CORS.
 WHITENOISE_ROOT = FRONTEND_DIST if FRONTEND_DIST.exists() else None
 WHITENOISE_INDEX_FILE = True
+# Vite fingerprints everything in assets/, so those files can be cached for good. The HTML entry
+# point is revalidated on every visit, so a refresh after a deploy always picks up the new build.
+WHITENOISE_IMMUTABLE_FILE_TEST = r"^/?assets/"
+
+
+def _revalidate_html(headers, path, _url):
+    if path.endswith(".html"):
+        headers["Cache-Control"] = "no-cache"
+
+
+WHITENOISE_ADD_HEADERS_FUNCTION = _revalidate_html
+
+# Render sets RENDER_GIT_COMMIT for each deploy; other hosts can set GIT_REVISION.
+REVISION = (os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("GIT_REVISION") or "dev")[:7]
 
 VALHALLA_URL = os.environ.get("VALHALLA_URL", "https://valhalla1.openstreetmap.de")
 OSRM_URL = os.environ.get("OSRM_URL", "https://router.project-osrm.org")

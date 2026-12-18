@@ -36,11 +36,11 @@ export function MapPanel({ plan, selectedId, onSelect, heatmap, heatmapError, on
               severity="warning"
               action={
                 <Button color="inherit" size="small" onClick={onRetryHeatmap}>
-                  Retry
+                  Retry forecast
                 </Button>
               }
             >
-              The heatmap didn't load. {heatmapError}
+              The forecast map didn't load. {heatmapError} The route comparison is still usable.
             </Alert>
           ) : (
             <ForecastBar plan={plan} loading={!heatmap} hour={hour} onHour={setHour} layer={layer} onLayer={setLayer} layerNote={layerNote} />

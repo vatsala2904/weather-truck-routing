@@ -75,7 +75,12 @@ Production is one container, with Django serving the built React app:
    frame on a canvas, so the slider never waits for the network.
 7. **When something fails.** Every error carries a code (`input`, `no_route`, `forecast_range`,
    `busy`), and the page shows a card that says what happened and what to do, with Try again or Try a
-   sample trip. While the free server is waking up, the page retries for about a minute on its own.
+   sample trip. Every request has a time limit. If the server is waking up, the page polls
+   `/api/health` for up to 90 seconds and then sends the trip once more. The last good result stays on
+   screen during a new search, and if only the forecast map fails the routes stay usable.
+8. **Which version is live.** `/api/health` returns the deployed commit (`revision`), also shown at the
+   bottom of the sidebar. The HTML is revalidated on every visit and the hashed JS/CSS are cached for
+   good, so a refresh after a deploy always gets the new build.
 
 | Where | What |
 |---|---|

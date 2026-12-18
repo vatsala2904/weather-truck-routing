@@ -21,8 +21,8 @@ export function RouteCard({ route, recommended, selected, onSelect }: Props) {
       variant="outlined"
       sx={{
         overflow: "hidden",
-        bgcolor: selected ? "#f7f0ea" : "#fffdf9",
-        borderColor: selected ? "primary.main" : "#ded3da",
+        bgcolor: selected ? "#eef4f3" : "#fffdf9",
+        borderColor: selected ? "primary.main" : "#d9ddd8",
         borderWidth: selected ? 2 : 1,
         boxShadow: selected ? "0 5px 18px rgba(11,74,89,.12)" : "none",
         transition: "border-color .15s, box-shadow .15s",

@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, searchPlaces } from "./api";
+import { ApiError, TIMEOUT_MS, searchPlaces } from "./api";
 
 const reply = (status: number, body: unknown) =>
-  vi.fn().mockResolvedValue(new Response(body === null ? "<html>502</html>" : JSON.stringify(body), { status }));
+  vi.fn().mockResolvedValue(
+    body === null
+      ? new Response("<html>502</html>", { status, headers: { "Content-Type": "text/html" } })
+      : new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }),
+  );
 
 async function failure(fetchMock: ReturnType<typeof vi.fn>): Promise<ApiError> {
   vi.stubGlobal("fetch", fetchMock);
@@ -31,6 +35,24 @@ describe("API errors", () => {
   it("treats a host error page or a dropped connection as offline, so the app retries", async () => {
     expect((await failure(reply(502, null))).kind).toBe("offline");
     expect((await failure(vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))).kind).toBe("offline");
+  });
+
+  it("never accepts a 200 that isn't JSON as data", async () => {
+    expect((await failure(reply(200, null))).kind).toBe("offline");
+  });
+
+  it("gives up on a request that hangs", async () => {
+    vi.useFakeTimers();
+    const hang = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal?.reason))),
+    );
+    const pending = failure(hang);
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS.places + 1);
+    const error = await pending;
+    vi.useRealTimers();
+    expect(error.kind).toBe("offline");
+    expect(error.message).toBe("The server took too long to answer.");
   });
 
   it("falls back to a generic server error for unknown codes", async () => {
