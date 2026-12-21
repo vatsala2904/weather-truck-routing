@@ -143,7 +143,9 @@ export function MapView({ plan, selectedId, onSelect, heatmap, hour, layer }: Pr
     truck.current.setLngLat(position);
   }, [map, plan, selectedId, hour]);
 
-  return <Box ref={container} sx={{ height: "100%" }} role="region" aria-label="Route map" />;
+  // Taps pass through a checkpoint card, so it never blocks the dots underneath it.
+  const sx = { height: "100%", "& .checkpoint-card .maplibregl-popup-content": { pointerEvents: "none" } };
+  return <Box ref={container} sx={sx} role="region" aria-label="Route map" />;
 }
 
 function createTruck(map: MapLibreMap, position: [number, number]) {
@@ -212,11 +214,13 @@ function addRouteLayers(map: MapLibreMap, onSelect: (id: number) => void) {
     },
   });
 
-  const popup = new Popup({ closeButton: false, offset: 10, maxWidth: "260px" });
-  map.on("click", "checkpoints", (event) => {
-    const feature = event.features?.[0];
-    if (!feature) return;
-    popup.setLngLat(event.lngLat).setDOMContent(checkpointCard(JSON.parse(feature.properties.data as string))).addTo(map);
+  // closeOnClick is off because a tap also sends a mousemove: the card would open on the move and
+  // close on the click. Clicking anywhere else on the map closes it below.
+  const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 10, maxWidth: "260px", className: "checkpoint-card" });
+  map.on("click", (event) => {
+    const point = checkpointNear(map, event.point);
+    if (point) popup.setLngLat([point.lon, point.lat]).setDOMContent(checkpointCard(point)).addTo(map);
+    else popup.remove();
   });
   map.on("mousemove", "checkpoints", (event) => {
     const feature = event.features?.[0];
@@ -237,13 +241,25 @@ function addRouteLayers(map: MapLibreMap, onSelect: (id: number) => void) {
   for (const id of ["routes-casing", "selected-casing"]) {
     map.on("click", id, (event) => {
       const feature = event.features?.[0];
-      if (!feature || map.queryRenderedFeatures(event.point, { layers: ["checkpoints"] }).length) return;
+      if (!feature || checkpointNear(map, event.point)) return;
       onSelect(feature.properties.route as number);
       summary.setLngLat(event.lngLat).setDOMContent(routeCard(JSON.parse(feature.properties.data as string))).addTo(map);
     });
     map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
     map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
   }
+}
+
+/** The checkpoint closest to a click. The dots are a few pixels wide, so a finger gets more slack. */
+function checkpointNear(map: MapLibreMap, { x, y }: { x: number; y: number }): Checkpoint | null {
+  const reach = window.matchMedia("(pointer: coarse)").matches ? 9 : 3;
+  const found = map.queryRenderedFeatures([[x - reach, y - reach], [x + reach, y + reach]], { layers: ["checkpoints"] });
+  const distance = (point: Checkpoint) => {
+    const at = map.project([point.lon, point.lat]);
+    return Math.hypot(at.x - x, at.y - y);
+  };
+  const points = found.map((feature) => JSON.parse(feature.properties.data as string) as Checkpoint);
+  return points.sort((a, b) => distance(a) - distance(b))[0] ?? null;
 }
 
 function setData(map: MapLibreMap, source: string, features: Feature[]) {

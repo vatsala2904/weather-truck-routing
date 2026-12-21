@@ -30,7 +30,8 @@ export function MapPanel({ plan, selectedId, onSelect, heatmap, heatmapError, on
     <Box sx={{ position: "relative", height: "100%" }}>
       <MapView plan={plan} selectedId={selectedId} onSelect={onSelect} heatmap={heatmap} hour={hour} layer={layer} />
       {plan && (
-        <Box sx={{ position: "absolute", left: 12, right: 12, bottom: 32, mx: "auto", maxWidth: 760 }}>
+        // On narrow screens the map credits wrap to two lines, so the bar sits higher to clear them.
+        <Box sx={{ position: "absolute", left: 12, right: 12, bottom: { xs: 60, md: 32 }, mx: "auto", maxWidth: 760 }}>
           {heatmapError ? (
             <Alert
               severity="warning"
